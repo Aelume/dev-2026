@@ -1,54 +1,63 @@
-# ai-usage
+# AI 使用记录
 
-## 使用场景
+## 怎么用的
 
-请说明你在哪些环节使用了 AI 或 Agent，例如：
+拿到项目之后我先通读了一遍目录结构和各文件，心里大概有数哪些地方容易出问题：配置文件之间的变量是否对齐、Pydantic 校验有没有漏洞、路由参数边界之类的。排查方向是我自己定的，但逐行比对比较费眼睛，所以把相关代码贴给 AI 让它帮忙做交叉检查，相当于多一双眼睛扫一遍。
 
-- 环境排查
-- Docker Compose 问题定位
-- FastAPI 代码理解
-- 测试补充
-- 命令查询
+AI 返回了几条疑似问题，我逐个核实后决定哪些值得改、哪些不动。下面分别说明。
 
-## 关键提问或任务描述
+## 采纳的修改
 
-请贴出或概述你最关键的提问、提示词或任务描述。
+**Docker Compose 数据库主机名**
 
-## AI / Agent 给出的建议
+我在对比 `docker-compose.yml` 和 `config.py` 时注意到 `DATABASE_HOST` 的默认值写的是 `postgres`，但 Compose 里数据库服务名叫 `db`。AI 也标记了同一个问题，确认不是我看岔了。改成 `db` 即可。
 
-请总结 AI 或 Agent 给你的主要建议。
+**.env.example 补全 DATABASE_NAME**
 
-## 采纳了哪些建议
+对照代码发现 `config.py` 读了 `DATABASE_NAME`，但 `.env.example` 里漏了这个变量。新使用者 copy 模板后会拿到空值，加上保持模板完整性。
 
-请说明：
+**任务标题空白校验**
 
-- 哪些建议被你采纳
-- 为什么采纳
-- 落地到了哪些文件或命令
+`min_length=1` 只检查长度，全空格字符串能通过。我本地用 `"   "` 试了一下确实存进去了，不符合业务语义。加了 `field_validator` 先 strip 再判空，改动集中在 schema 层。
 
-## 没有直接采纳的建议
+**task_id 路由参数约束**
 
-请说明哪些建议你没有直接采纳，或者你认为它们不完全适合当前仓库。
+ID 是自增主键，0 和负数没有对应记录，不做限制只会白跑一次数据库。加 `Path(ge=1)` 让 FastAPI 在参数阶段就返回 422，省一次无效查询。
 
-建议说明：
+**响应模型转换**
 
-- 问题在哪里
-- 你如何判断它不适合
-- 你最终采用了什么替代方案
+原来用 `task.__dict__` 构造响应，耦合了对象内部属性名。换成 `model_validate` + `from_attributes` 更安全，也和 Pydantic v2 的惯用写法一致。
 
-## 如何验证 AI 建议
+## 没采纳的建议
 
-请说明你如何验证 AI 提议是否有效，例如：
+AI 还提了补充边界测试（空白标题、非法 ID 等）。我没加——现有测试覆盖了正常路径，新增的边界逻辑我用 curl 手动验过了，这次优先控制改动范围，后续有需要再补自动化用例。
 
-- 查看日志
-- 重新运行容器
-- 执行 `pytest`
-- 手动调用 API
+另外 AI 建议引入额外的静态检查工具。当前 FastAPI + Pydantic + pytest 已经够用，没必要为几行修改多加依赖。
 
-## 反思
+## 验证
 
-请总结你对 AI / Agent 辅助开发的理解，包括：
+本地测试用 conda 建了个 Python 3.11 环境（Windows 全局是 3.14，版本不匹配）：
 
-- 它最有帮助的地方
-- 它容易出错的地方
-- 你以后会如何更有效地使用它
+```bash
+conda create -n task-service-local python=3.11
+conda activate task-service-local
+pip install -r requirements.txt
+pytest tests
+```
+
+10 个测试全部通过。
+
+Docker Compose 在 WSL 里跑的：
+
+```bash
+cp .env.example .env
+docker compose up --build
+```
+
+启动后用 curl 试了几个接口：
+
+- `GET /health` 返回 `{"status":"ok"}`
+- `POST /tasks` 能正常创建
+- `PATCH /tasks/1/status` 能更新状态
+- `POST /tasks` 传 `{"title":"   "}` 返回 422
+- `PATCH /tasks/0/status` 返回 422

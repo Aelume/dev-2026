@@ -9,7 +9,7 @@ services:
       APP_PORT: ${APP_PORT:-8000}
       POSTGRES_USER: ${POSTGRES_USER:-task_user}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-task_password}
-      DATABASE_HOST: postgres
+      DATABASE_HOST: ${DATABASE_HOST:-db}
       DATABASE_PORT: ${DATABASE_PORT:-5432}
       DATABASE_NAME: ${DATABASE_NAME:-task_service}
     ports:
